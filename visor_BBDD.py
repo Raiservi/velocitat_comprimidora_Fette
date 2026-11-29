@@ -1,6 +1,7 @@
 import sqlite3
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from config import RUTA_DB
 
 class VisorSQLite:
     def __init__(self, root):
@@ -39,6 +40,9 @@ class VisorSQLite:
         scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
         self.tree.pack(fill=tk.BOTH, expand=True)
 
+        if RUTA_DB.is_file():
+            self._carregar_db(str(RUTA_DB))
+
     def abrir_db(self):
         ruta = filedialog.askopenfilename(
             title="Selecciona la teva base de dades SQLite",
@@ -47,6 +51,9 @@ class VisorSQLite:
         if not ruta:
             return
 
+        self._carregar_db(ruta)
+
+    def _carregar_db(self, ruta):
         try:
             if self.conexion:
                 self.conexion.close()
@@ -57,7 +64,12 @@ class VisorSQLite:
 
             self.combo_tablas["values"] = tablas
             if tablas:
-                self.combo_tablas.current(0)
+                tabla_resumen = next(
+                    (i for i, tabla in enumerate(tablas)
+                     if tabla.casefold() == "resumenlotes"),
+                    0,
+                )
+                self.combo_tablas.current(tabla_resumen)
                 self.cargar_datos()
             else:
                 messagebox.showinfo("Buit", "Aquesta base de dades encara no té cap taula.")
@@ -80,9 +92,11 @@ class VisorSQLite:
         self.tree["columns"] = columnas
         self.tree["show"] = "headings"
 
+        etiquetes = {"Producto": "Producte", "NumeroOT": "Núm. OT"}
         for col in columnas:
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=130, anchor=tk.W)
+            self.tree.heading(col, text=etiquetes.get(col, col))
+            amplada = 110 if col == "NumeroOT" else 140
+            self.tree.column(col, width=amplada, anchor=tk.W)
 
         for fila in filas:
             self.tree.insert("", tk.END, values=fila)

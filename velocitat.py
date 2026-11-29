@@ -22,7 +22,12 @@ def extreure_producte(filename: str) -> str:
 
 
 def extreure_numero_ot(filename: str) -> Optional[str]:
-    match = re.search(r'_(\d{6,})_P1_', filename, flags=re.IGNORECASE)
+    nom_sense_extensio = re.sub(r'\.csv$', '', filename, flags=re.IGNORECASE)
+    match = re.search(
+        r'_(\d{6,})_P1_$',
+        nom_sense_extensio,
+        flags=re.IGNORECASE,
+    )
     return match.group(1) if match else None
 
 #---------------------------------------------------------------------------------------------
