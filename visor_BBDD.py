@@ -2,6 +2,8 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from config import RUTA_DB
+from database import Database
+from config import RUTA_DB
 
 class VisorSQLite:
     def __init__(self, root):
@@ -41,7 +43,15 @@ class VisorSQLite:
         self.tree.pack(fill=tk.BOTH, expand=True)
 
         if RUTA_DB.is_file():
-            self._carregar_db(str(RUTA_DB))
+            try:
+                Database(RUTA_DB).crear_tablas()
+                self._carregar_db(str(RUTA_DB))
+            except Exception as exc:
+                messagebox.showerror(
+                    "Error",
+                    f"No s'ha pogut preparar la base de dades:\n{exc}",
+                    parent=self.root,
+                )
 
     def abrir_db(self):
         ruta = filedialog.askopenfilename(
@@ -92,10 +102,24 @@ class VisorSQLite:
         self.tree["columns"] = columnas
         self.tree["show"] = "headings"
 
-        etiquetes = {"Producto": "Producte", "NumeroOT": "Núm. OT"}
+        etiquetes = {
+            "NombreArchivo": "Nombre del archivo",
+            "NumeroOT": "N.º OT",
+            "Producto": "Producto",
+            "FechaInicio": "Fecha inicio",
+            "HoraInicio": "Hora inicio",
+            "FechaFin": "Fecha fin",
+            "HoraFin": "Hora fin",
+            "FuerzaCompresion": "Fuerza de compresión",
+            "FuerzaPrecompresion": "Fuerza de precompresión",
+            "Produccion": "Producción",
+            "VelocidadMedia": "Velocidad media (unid./h)",
+        }
         for col in columnas:
             self.tree.heading(col, text=etiquetes.get(col, col))
-            amplada = 110 if col == "NumeroOT" else 140
+            amplada = 180 if col == "NombreArchivo" else 150
+            if col == "NumeroOT":
+                amplada = 90
             self.tree.column(col, width=amplada, anchor=tk.W)
 
         for fila in filas:

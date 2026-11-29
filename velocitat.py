@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from typing import Optional
 import numpy as np
 import pandas as pd
@@ -29,6 +30,13 @@ def extreure_numero_ot(filename: str) -> Optional[str]:
         flags=re.IGNORECASE,
     )
     return match.group(1) if match else None
+
+
+def _normalitzar_nom_columna(nombre: str) -> str:
+    sense_accents = unicodedata.normalize("NFKD", nombre)
+    ascii_nombre = sense_accents.encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]", "", ascii_nombre.casefold())
+
 
 #---------------------------------------------------------------------------------------------
 
@@ -168,32 +176,83 @@ def crear_dataframe_velocitat(df: pd.DataFrame):
 #--------------------------------------------------------------------------------------------------------------------
 
 def resumir_lot(df: pd.DataFrame, fila_especial, nombre_archivo: str) -> ResumLote:
-    """A partir del df ya calculado, crea el resumen de 1 fila para SQLite."""
+    """Create one database summary row from a processed CSV."""
     col_fecha = next((c for c in df.columns if 'Fecha' in c), None)
     col_hora = next((c for c in df.columns if 'Hora' in c or 'Tiempo' in c), None)
     col_prod = next((c for c in df.columns if 'Prod' in c), None)
-    fecha_inicio = fecha_fin = None
-    tiempo_total = None
-    prod_total = None
-    if col_fecha and col_hora:
-        fh = pd.to_datetime(df[col_fecha].astype(str) + ' ' + df[col_hora].astype(str), dayfirst=True, errors='coerce')
-        fecha_inicio = fh.min()
-        fecha_fin = fh.max()
-        if pd.notna(fecha_inicio) and pd.notna(fecha_fin):
-            tiempo_total = round((fecha_fin - fecha_inicio).total_seconds() / 60.0, 2)
-    if col_prod:
-        prod = pd.to_numeric(df[col_prod].astype(str).str.replace(',', '.'), errors='coerce')
-        prod_total = float(prod.max() - prod.min()) if prod.notna().any() else None
+    col_velocidad = 'Velocitat_comp_h'
+    if not col_fecha or not col_hora or not col_prod or col_velocidad not in df.columns:
+        raise ValueError("Falten columnes necessàries per crear el resum del lot.")
+
+    fecha_hora = pd.to_datetime(
+        df[col_fecha].astype(str) + ' ' + df[col_hora].astype(str),
+        dayfirst=True,
+        errors='coerce',
+    )
+    fechas_validas = fecha_hora.dropna()
+    if fechas_validas.empty:
+        raise ValueError("El CSV no conté dates i hores de producció vàlides.")
+    fecha_inicio = fechas_validas.min()
+    fecha_fin = fechas_validas.max()
+
+    produccion = pd.to_numeric(
+        df[col_prod].astype(str).str.replace(',', '.'),
+        errors='coerce',
+    ).dropna()
+    if produccion.empty:
+        raise ValueError("El CSV no conté valors de producció vàlids.")
+    prod_total = float(produccion.max() - produccion.min())
+
+    velocidades = pd.to_numeric(df[col_velocidad], errors='coerce').dropna()
+    if velocidades.empty:
+        raise ValueError("No es pot calcular la velocitat mitjana del lot.")
+    velocidad_media = round(float(velocidades.mean()), 0)
+
+    if fila_especial is None:
+        raise ValueError("No s'ha trobat la fila ID=E amb els valors mitjans de forces.")
+
+    columnes_normalitzades = {
+        _normalitzar_nom_columna(str(columna).strip()): columna
+        for columna in fila_especial.index
+    }
+
+    def obtenir_forca(noms_columnes: tuple[str, ...], etiqueta: str) -> float:
+        columna = next(
+            (columnes_normalitzades[nom] for nom in noms_columnes if nom in columnes_normalitzades),
+            None,
+        )
+        if columna is None:
+            raise ValueError(f"No s'ha trobat la columna de {etiqueta} al CSV.")
+        valor = pd.to_numeric(
+            str(fila_especial[columna]).strip().replace(',', '.'),
+            errors='coerce',
+        )
+        if pd.isna(valor):
+            raise ValueError(f"La fila ID=E no conté un valor vàlid per a {etiqueta}.")
+        return float(valor)
+
+    fuerza_compresion = obtenir_forca(
+        ("compresionprincipal", "fuerzadecomprprinc"),
+        "força de compressió",
+    )
+    fuerza_precompresion = obtenir_forca(
+        ("precompresion", "fuerzadeprecompr"),
+        "força de precompressió",
+    )
+    numero_ot = extreure_numero_ot(nombre_archivo)
+    if not numero_ot:
+        raise ValueError("No s'ha pogut extreure el número d'OT del nom del fitxer.")
+
     return ResumLote(
-        lote=nombre_archivo,
+        numero_ot=numero_ot,
+        nombre_archivo=nombre_archivo,
         producto=extreure_producte(nombre_archivo),
-        numero_ot=extreure_numero_ot(nombre_archivo),
-        fecha_inicio=fecha_inicio.to_pydatetime() if pd.notna(fecha_inicio) else None,
-        fecha_fin=fecha_fin.to_pydatetime() if pd.notna(fecha_fin) else None,
-        tiempo_total_min=tiempo_total,
-        produccion_total=prod_total,
-        prom_velocitat_seg=round(float(df['Velocitat_comp_seg'].mean()), 2) if 'Velocitat_comp_seg' in df.columns else None,
-        prom_velocitat_h=round(float(df['Velocitat_comp_h'].mean()), 0) if 'Velocitat_comp_h' in df.columns else None,
-        archivo_origen=nombre_archivo,
-        num_registros=len(df),
+        fecha_inicio=fecha_inicio.date(),
+        hora_inicio=fecha_inicio.time(),
+        fecha_fin=fecha_fin.date(),
+        hora_fin=fecha_fin.time(),
+        fuerza_compresion=fuerza_compresion,
+        fuerza_precompresion=fuerza_precompresion,
+        produccion=prod_total,
+        velocidad_media=velocidad_media,
     )

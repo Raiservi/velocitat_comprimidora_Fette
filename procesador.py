@@ -26,16 +26,19 @@ class ProcesadorLotes:
             if on_progres:
                 on_progres(idx, len(vector), Path(ruta).name)
             desti = csv_io.get_nom_sortida(ruta, dir_sortida, directori_entrada=directori)
-            if desti and desti.exists():
+            ruta_nombre = Path(ruta)
+            nombre_archivo = f"{ruta_nombre.stem}{ruta_nombre.suffix.lower()}"
+            if desti and desti.exists() and self.db.resum_complet(nombre_archivo):
                 omesos_count += 1
                 continue
             try:
                 linia_cap, encoding, linies = csv_io.trobar_capcalera_i_encoding(ruta)
                 df_raw = csv_io.llegir_csv_segur(ruta, linia_cap, encoding)
                 df, fila_especial = crear_dataframe_velocitat(df_raw)
-                csv_io.afegir_encapcalament_i_guardar(df, linies, ruta, encoding, dir_sortida=dir_sortida, directori_entrada=directori, fila_especial=fila_especial)
+                resumen = resumir_lot(df, fila_especial, nombre_archivo)
+                if not desti or not desti.exists():
+                    csv_io.afegir_encapcalament_i_guardar(df, linies, ruta, encoding, dir_sortida=dir_sortida, directori_entrada=directori, fila_especial=fila_especial)
                 # Resumen para SQLite: 1 fila por lote
-                resumen = resumir_lot(df, fila_especial, Path(ruta).stem)
                 self.db.guardar_resumen(resumen)
                 ok_count += 1
             except Exception as exc:
